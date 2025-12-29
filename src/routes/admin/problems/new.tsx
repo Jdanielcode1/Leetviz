@@ -44,6 +44,16 @@ function NewProblemPage() {
   const [isGeneratingSteps, setIsGeneratingSteps] = useState(false)
   const [generationStatus, setGenerationStatus] = useState('')
 
+  // LeetCode import state
+  const [leetcodeUrl, setLeetcodeUrl] = useState('')
+  const [isImporting, setIsImporting] = useState(false)
+  const [importError, setImportError] = useState('')
+
+  // Solution import state
+  const [solutionUrl, setSolutionUrl] = useState('')
+  const [isImportingSolution, setIsImportingSolution] = useState(false)
+  const [solutionImportError, setSolutionImportError] = useState('')
+
   const createProblem = useMutation({
     mutationFn: useConvexMutation(api.problems.createProblem),
   })
@@ -51,6 +61,101 @@ function NewProblemPage() {
   const generateSteps = useMutation({
     mutationFn: useConvexAction(api.generateProblemSteps.generateStepsForProblemTestCase),
   })
+
+  const importFromLeetcode = useMutation({
+    mutationFn: useConvexAction(api.importLeetcode.importFromLeetcode),
+  })
+
+  const importSolutionFromLeetcode = useMutation({
+    mutationFn: useConvexAction(api.importLeetcode.importSolutionFromLeetcode),
+  })
+
+  // Handle LeetCode import
+  const handleImport = async () => {
+    if (!leetcodeUrl) return
+
+    setIsImporting(true)
+    setImportError('')
+
+    try {
+      const data = await importFromLeetcode.mutateAsync({ url: leetcodeUrl })
+
+      // Populate form fields
+      setNumber(data.number)
+      setTitle(data.title)
+      setSlug(data.slug)
+      setDifficulty(data.difficulty)
+      setDescription(data.description)
+      setConstraints(data.constraints.join('\n'))
+      setExamples(
+        data.examples.map((ex) => ({
+          input: ex.input,
+          output: ex.output,
+          explanation: ex.explanation || '',
+        }))
+      )
+      setTags(data.tags.join(', '))
+      setCategory(data.category)
+
+      // Auto-populate test cases from examples
+      setTestCases(
+        data.examples.map((ex, i) => ({
+          id: i + 1,
+          label: `Example ${i + 1}`,
+          input: ex.input,
+        }))
+      )
+
+      // Clear the URL input after successful import
+      setLeetcodeUrl('')
+    } catch (error) {
+      console.error('Import failed:', error)
+      setImportError(
+        error instanceof Error ? error.message : 'Failed to import. Please try again.'
+      )
+    } finally {
+      setIsImporting(false)
+    }
+  }
+
+  // Handle solution import
+  const handleSolutionImport = async () => {
+    if (!solutionUrl) return
+
+    setIsImportingSolution(true)
+    setSolutionImportError('')
+
+    try {
+      const data = await importSolutionFromLeetcode.mutateAsync({ url: solutionUrl })
+
+      // Populate code fields only
+      setCode(data.code)
+      setLanguage(data.language)
+      setCodeFilename(getFilename(data.language))
+
+      // Clear the URL input after successful import
+      setSolutionUrl('')
+    } catch (error) {
+      console.error('Solution import failed:', error)
+      setSolutionImportError(
+        error instanceof Error ? error.message : 'Failed to import solution. Please try again.'
+      )
+    } finally {
+      setIsImportingSolution(false)
+    }
+  }
+
+  // Helper to get filename from language
+  const getFilename = (lang: string): string => {
+    const extensions: Record<string, string> = {
+      python: 'solution.py',
+      javascript: 'solution.js',
+      typescript: 'solution.ts',
+      java: 'Solution.java',
+      cpp: 'solution.cpp',
+    }
+    return extensions[lang] || 'solution.py'
+  }
 
   // Auto-generate slug from title
   const handleTitleChange = (newTitle: string) => {
@@ -170,6 +275,84 @@ function NewProblemPage() {
       {/* Form */}
       <form onSubmit={handleSubmit} className="max-w-5xl mx-auto px-6 py-8">
         <div className="space-y-8">
+          {/* Import from LeetCode */}
+          <Section title="Import from LeetCode">
+            <div className="space-y-4">
+              {/* Problem URL */}
+              <div className="bg-slate-800/30 rounded-lg p-3 space-y-2">
+                <label className="text-sm text-slate-400">Problem URL</label>
+                <div className="flex gap-3">
+                  <input
+                    type="url"
+                    value={leetcodeUrl}
+                    onChange={(e) => setLeetcodeUrl(e.target.value)}
+                    placeholder="https://leetcode.com/problems/two-sum/"
+                    className="flex-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 font-mono text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleImport}
+                    disabled={isImporting || !leetcodeUrl}
+                    className="px-5 py-2 rounded-lg bg-cyan-600 text-white hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-mono text-sm whitespace-nowrap"
+                  >
+                    {isImporting ? (
+                      <span className="flex items-center gap-2">
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                        Importing...
+                      </span>
+                    ) : (
+                      'Import Problem'
+                    )}
+                  </button>
+                </div>
+                {importError && (
+                  <p className="text-red-400 text-xs">{importError}</p>
+                )}
+              </div>
+
+              {/* Solution URL */}
+              <div className="bg-slate-800/30 rounded-lg p-3 space-y-2">
+                <label className="text-sm text-slate-400">Solution URL (optional)</label>
+                <div className="flex gap-3">
+                  <input
+                    type="url"
+                    value={solutionUrl}
+                    onChange={(e) => setSolutionUrl(e.target.value)}
+                    placeholder="https://leetcode.com/problems/.../solutions/..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 font-mono text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSolutionImport}
+                    disabled={isImportingSolution || !solutionUrl}
+                    className="px-5 py-2 rounded-lg bg-amber-600 text-white hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-mono text-sm whitespace-nowrap"
+                  >
+                    {isImportingSolution ? (
+                      <span className="flex items-center gap-2">
+                        <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                        </svg>
+                        Importing...
+                      </span>
+                    ) : (
+                      'Import Code'
+                    )}
+                  </button>
+                </div>
+                {solutionImportError && (
+                  <p className="text-red-400 text-xs">{solutionImportError}</p>
+                )}
+                <p className="text-slate-500 text-xs">
+                  Paste a solution URL to auto-fill the code field.
+                </p>
+              </div>
+            </div>
+          </Section>
+
           {/* Basic Info */}
           <Section title="Basic Information">
             <div className="grid grid-cols-2 gap-4">
